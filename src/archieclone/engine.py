@@ -236,6 +236,10 @@ class Engine:
                 os.fsync(tfd)
             finally:
                 os.close(tfd)
+            # 寫入整顆碟後 udev 會重新掃描分割區，等它完成
+            run(["udevadm", "settle"], check=False) if _has("udevadm") else None
+            wait_partitions_ready(self.target, [p.number for p in self.plan.parts])
+            self.guard.refresh_target_partitions()
 
     def _whole_disk(self) -> None:
         size = self.plan.source.size

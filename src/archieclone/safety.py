@@ -153,6 +153,13 @@ class Guard:
         if not self.target:
             raise SafetyError("尚未選擇目標碟，拒絕寫入")
         real = os.path.realpath(path)
+        import time
+        for _ in range(20):   # udev 重新掃描時節點會短暫消失，最多等 6 秒
+            try:
+                _parent_name(real)
+                break
+            except (OSError, SafetyError):
+                time.sleep(0.3)
         rdev = _rdev(real)
         if self.source:
             src_devs = {_rdev(d) for d in [self.source, *partitions_of(self.source)]}
