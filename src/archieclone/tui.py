@@ -59,6 +59,18 @@ def rpad(s: str, w: int) -> str:
     return " " * max(0, w - cell_len(s)) + s
 
 
+def mark(event: str) -> None:
+    """自動化測試用：只在 QEMU 虛擬機裡，把目前畫面寫到序列埠。實體電腦不會做任何事。"""
+    try:
+        with open("/sys/class/dmi/id/sys_vendor") as f:
+            if f.read().strip() != "QEMU":
+                return
+        with open("/dev/ttyS0", "w") as tty:
+            tty.write(f"ARCHIE:{event}\n")
+    except OSError:
+        pass
+
+
 def _author() -> Static:
     return Static(f"作者：{AUTHOR}  v{__version__}", classes="author")
 
@@ -174,6 +186,7 @@ class SourceScreen(Screen):
         self.query_one("#detail", Static).update(
             "" if disks else Text("找不到任何硬碟", style="#FF6B6B"))
         ol.focus()
+        mark("source " + " ".join(f"{d.path}={'off' if d.mounted or d.is_boot_medium else 'on'}" for d in disks))
 
     def on_option_list_option_selected(self, ev: OptionList.OptionSelected) -> None:
         self.query_one("#detail", Static).update("分析來源中（只讀）…")
@@ -192,6 +205,7 @@ class SourceScreen(Screen):
     def _analyzed(self, an: Analysis) -> None:
         self.query_one("#detail", Static).update("")
         if an.problems:
+            mark("source-rejected " + " | ".join(an.problems))
             self.app.push_screen(MessageModal("此碟無法當來源", ["• " + p for p in an.problems]))
             return
         self.app.push_screen(TargetScreen(an))
@@ -232,6 +246,7 @@ class TargetScreen(Screen):
                 t.append(f"  ✖ {short}", style="#FF6B6B")
             ol.add_option(Option(t, id=d.path, disabled=bool(probs)))
         enabled = [o for o in ol.options if not o.disabled]
+        mark("target " + " ".join(f"{o.id}={'off' if o.disabled else 'on'}" for o in ol.options))
         if not enabled:
             self.query_one("#detail", Static).update(Text("沒有可以當目標的硬碟", style="#FF6B6B"))
         ol.focus()
@@ -343,6 +358,7 @@ class ConfirmScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#token", Input).focus()
+        mark(f"confirm method={self.plan.method}")
 
     def on_input_changed(self, ev: Input.Changed) -> None:
         self.query_one("#token", Input).remove_class("bad")
@@ -384,6 +400,7 @@ class ProgressScreen(Screen):
     def on_mount(self) -> None:
         app: CloneApp = self.app  # type: ignore[assignment]
         app.copying = True
+        mark("progress")
         self.run_engine()
 
     @work(thread=True, exclusive=True)
@@ -451,6 +468,7 @@ class DoneScreen(Screen):
     def compose(self) -> ComposeResult:
         yield _topbar()
         ok = self.res is not None and self.res.verified
+        mark("done " + ("ok" if ok else f"fail {self.err or 'verify'}"))
         if self.err:
             title = Text("步驟 5/5  失敗 ✖", style="bold #FF6B6B")
         elif ok:
