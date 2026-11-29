@@ -21,7 +21,7 @@ from typing import Callable
 from . import ntfs
 from .disks import Disk, blocking_problems_as_source, read_table
 from .plan import Analysis, Plan, pick_windows_partition, sfdisk_script, target_part_path
-from .safety import Guard, SafetyError
+from .safety import Guard, SafetyError, wait_partitions_ready
 from .util import CommandError, human, log, run
 
 CHUNK = 4 * 1024 * 1024
@@ -221,14 +221,7 @@ class Engine:
         self._tcmd(["sfdisk", "--no-reread", "--wipe", "always", "--wipe-partitions", "always",
                     self.target], self.target, input=script)
         self._reread()
-        for p in self.plan.parts:
-            dst = target_part_path(self.target, p.number)
-            for _ in range(40):
-                if os.path.exists(dst):
-                    break
-                time.sleep(0.25)
-            else:
-                raise RuntimeError(f"找不到新分割區 {dst}")
+        wait_partitions_ready(self.target, [p.number for p in self.plan.parts])
         self.guard.refresh_target_partitions()
         if self.plan.label == "dos":
             # 複製 MBR 開機碼（前 440 bytes），磁碟簽章已由 label-id 設定
@@ -569,6 +562,11 @@ class Engine:
                 self.result.notes.append("GPT 檢查訊息：" + p.stdout.strip().splitlines()[-1])
         run(["sync"])
         self._reread()
+        try:
+            wait_partitions_ready(self.target, [p.number for p in self.plan.parts])
+        except SafetyError:
+            self.result.notes.append("重新掃描後分割區節點未就緒，略過最後的 NTFS 狀態檢查")
+            return
         for p in self.plan.parts:
             if p.fstype == "ntfs":
                 dst = target_part_path(self.target, p.number)

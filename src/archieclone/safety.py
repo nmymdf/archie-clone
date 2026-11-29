@@ -27,12 +27,38 @@ def _rdev(path: str) -> int:
 
 
 def _parent_name(path: str) -> str:
-    """回傳分割區所屬的整顆碟名稱；整顆碟回傳自己。"""
-    name = os.path.basename(os.path.realpath(path))
-    sys = f"/sys/class/block/{name}"
-    if os.path.exists(os.path.join(sys, "partition")):
-        return os.path.basename(os.path.dirname(os.path.realpath(sys)))
-    return name
+    """回傳分割區所屬的整顆碟名稱；整顆碟回傳自己。
+    以裝置編號（major:minor）查 sysfs，不依賴裝置檔名稱。"""
+    rdev = os.stat(os.path.realpath(path)).st_rdev
+    sys = f"/sys/dev/block/{os.major(rdev)}:{os.minor(rdev)}"
+    if not os.path.exists(sys):
+        raise SafetyError(f"{path} 目前不是有效的區塊裝置（系統可能正在重新掃描分割區）")
+    real = os.path.realpath(sys)
+    if os.path.exists(os.path.join(real, "partition")):
+        return os.path.basename(os.path.dirname(real))
+    return os.path.basename(real)
+
+
+def wait_partitions_ready(disk_path: str, numbers: list[int], timeout: float = 20) -> None:
+    """重新切割後，等核心與 udev 把所有分割區節點建好且穩定。"""
+    import time
+    disk = os.path.basename(os.path.realpath(disk_path))
+    sep = "p" if disk[-1].isdigit() else ""
+    deadline = time.monotonic() + timeout
+    stable = 0
+    while time.monotonic() < deadline:
+        ok = True
+        for n in numbers:
+            dev = f"/dev/{disk}{sep}{n}"
+            try:
+                ok = ok and _parent_name(dev) == disk
+            except (OSError, SafetyError):
+                ok = False
+        stable = stable + 1 if ok else 0
+        if stable >= 3:
+            return
+        time.sleep(0.3)
+    raise SafetyError(f"{disk_path} 的分割區節點沒有準備好")
 
 
 def is_ro(path: str) -> bool:
