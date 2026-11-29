@@ -1,0 +1,4 @@
+#!/bin/sh
+export PYTHONPATH=/opt/archie-clone/src
+export LANG=C.UTF-8
+exec python3 -m archieclone "$@"

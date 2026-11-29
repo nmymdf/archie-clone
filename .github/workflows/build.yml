@@ -1,0 +1,62 @@
+name: 測試與打包 ISO
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: 虛擬磁碟整合測試
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安裝工具
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdisk fdisk ntfs-3g wimtools dosfstools util-linux
+      - name: 執行測試（來源映像檔必須完全不變）
+        run: sudo -E env "PATH=$PATH" bash tests/run_tests.sh
+
+  iso:
+    name: 打包開機 ISO
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安裝 live-build
+        run: |
+          apt-get update
+          apt-get install -y live-build python3 ca-certificates
+      - name: 打包
+        run: bash iso/build.sh
+      - name: 上傳 ISO（Actions 成品）
+        uses: actions/upload-artifact@v4
+        with:
+          name: archie-clone-iso
+          path: |
+            out/*.iso
+            out/*.sha256
+          retention-days: 14
+      - name: 上傳建置紀錄
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: out/build.log
+      - name: 發佈到 Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/*.iso
+            out/*.sha256

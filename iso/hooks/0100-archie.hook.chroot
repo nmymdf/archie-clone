@@ -1,0 +1,9 @@
+#!/bin/sh
+# 在 ISO 的系統裡安裝文字介面套件（固定版本）
+set -e
+pip3 install --no-cache-dir --break-system-packages textual==8.1.1
+python3 -c "import textual; print('textual', textual.__version__)"
+# ntfsresize 需要 /etc/mtab
+[ -e /etc/mtab ] || ln -s /proc/self/mounts /etc/mtab
+# 預編譯，加快開機後啟動
+python3 -m compileall -q /opt/archie-clone/src || true
