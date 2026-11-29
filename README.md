@@ -38,7 +38,7 @@ USB 至少 2 GB，製作時會清除 USB 上的資料。
 | 4. 複製中 | ![](docs/screens/4-progress.png) |
 | 5. 完成 | ![](docs/screens/5-done.png) |
 
-> 截圖是在測試環境以虛擬磁碟產生，中文字在截圖裡稍有重疊，實際開機畫面不會。
+> 截圖來自 GitHub Actions 的自動開機測試：以 QEMU（UEFI + Secure Boot）從 ISO 開機，用按鍵操作跑完整個複製流程。
 
 ### 5. 換碟
 1. 關機。
