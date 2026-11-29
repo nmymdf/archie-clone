@@ -259,6 +259,9 @@ def _wanted(dev: dict) -> bool:
 
 
 def list_disks() -> list[Disk]:
+    from shutil import which
+    if which("udevadm"):
+        run(["udevadm", "settle", "--timeout=10"], check=False)  # 等 udev 處理完再列出
     p = run(["lsblk", "-J", "-b", "-o", COLS])
     data = json.loads(p.stdout)
     boot = _boot_medium_disks()

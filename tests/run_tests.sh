@@ -8,11 +8,14 @@ W=${TEST_DIR:-/tmp/archie-test}; rm -rf "$W"; mkdir -p "$W" "$W/a" "$W/b"
 PASS=0; FAIL=0
 ok()   { echo "  ✔ $*"; PASS=$((PASS+1)); }
 bad()  { echo "  ✖ $*"; FAIL=$((FAIL+1)); }
-att()  { local l; l=$(losetup -fP --show "$@"); partx -u "$l" 2>/dev/null; sleep 0.3; echo "$l"; }
+att()  { local l; l=$(losetup -fP --show "$@"); command -v udevadm >/dev/null && udevadm settle; [ -e "${l}p1" ] || partx -a "$l" 2>/dev/null; sleep 0.3; echo "$l"; }
 # 本測試容器的核心沒有分割表解析器，任何重新掃描都會讓分割區節點消失；
 # 真實 Linux 不會有這問題。每次測試前用 partx 補回（只更新核心的視圖，不寫入硬碟）。
-fixparts(){ for d in "$@"; do case $d in /dev/loop*[0-9]) partx -u "$d" 2>/dev/null;; esac; done; sleep 0.2; }
-clone(){ fixparts "$1" "$2"; python3 -m archieclone clone "$@" > "$W/out.txt" 2>&1; local rc=$?; tail -1 "$W/out.txt"; return $rc; }
+fixparts(){
+  for d in "$@"; do case $d in /dev/loop*[0-9]) [ -e "${d}p1" ] || partx -a "$d" 2>/dev/null;; esac; done
+  command -v udevadm >/dev/null && udevadm settle; sleep 0.2
+}
+clone(){ fixparts "$1" "$2"; python3 -m archieclone clone "$@" > "$W/out.txt" 2>&1; local rc=$?; if [ $rc -ne 0 ]; then tail -6 "$W/out.txt"; else tail -1 "$W/out.txt"; fi; return $rc; }
 cleanup(){ umount "$W/a" "$W/b" 2>/dev/null; for l in $(losetup -nO NAME,BACK-FILE | awk -v w="$W" 'index($2,w)==1{print $1}'); do blockdev --setrw "$l" 2>/dev/null; losetup -d "$l" 2>/dev/null; done; }
 trap cleanup EXIT
 same_files(){ # $1 來源分割區 $2 目標分割區
