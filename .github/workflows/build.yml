@@ -11,6 +11,10 @@ on:
         description: "沿用某次執行打包好的 ISO（留空則重新打包）"
         required: false
         default: ""
+      release:
+        description: "測試通過後發佈到 Releases（以程式版本建立標籤）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -111,17 +115,33 @@ jobs:
   release:
     name: 發佈到 Releases
     needs: [iso, boot-test]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release && needs.boot-test.result == 'success')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: archie-clone-iso
           path: out
+          run-id: ${{ inputs.iso_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: 取得版本
+        id: ver
+        run: echo "tag=v$(python3 -c 'import sys; sys.path.insert(0,"src"); import archieclone; print(archieclone.__version__)')" >> "$GITHUB_OUTPUT"
       - name: 發佈
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: 硬碟完全拷貝 ${{ steps.ver.outputs.tag }}
+          body: |
+            從 USB 開機，把 Windows 開機碟完整複製到另一顆硬碟。
+
+            **使用方式**：下載 ISO → 用 Ventoy 直接複製進去，或用 Rufus（DD 模式）/ balenaEtcher 寫入 USB → 開機選 USB。詳見 README。
+
+            本版本已通過：虛擬磁碟整合測試（30 項，來源完全不變）、QEMU 實際開機測試（UEFI + Secure Boot，完整複製流程）。
+
+            *作者：ArchieKUO*
           files: |
             out/*.iso
             out/*.sha256
