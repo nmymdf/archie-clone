@@ -105,8 +105,11 @@ tests/        虛擬磁碟整合測試
 測試（需要 root）：
 
 ```bash
-sudo bash tests/run_tests.sh
+sudo bash tests/run_tests.sh     # 30 項：三種方式、MBR、4K、休眠、安全檢查，來源必須完全不變
+sudo bash tests/boot_tests.sh    # 複製後拆掉來源、只用新碟開機（UEFI），含對照組
 ```
+
+`boot_tests.sh` 在模擬碟的 EFI 分割區放一個測試開機程式，它像 Windows 開機管理員一樣用分割區 GUID 找 Windows 分割區並讀取檔案，用來證明複製出的碟換上去就能開機。
 
 命令列模式：
 

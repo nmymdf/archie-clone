@@ -28,9 +28,11 @@ jobs:
       - name: 安裝工具
         run: |
           sudo apt-get update
-          sudo apt-get install -y gdisk fdisk ntfs-3g wimtools dosfstools util-linux
+          sudo apt-get install -y gdisk fdisk ntfs-3g wimtools dosfstools util-linux qemu-system-x86 ovmf grub-efi-amd64-bin mtools
       - name: 執行測試（來源映像檔必須完全不變）
         run: sudo -E env "PATH=$PATH" bash tests/run_tests.sh
+      - name: 開機測試（複製後只接新碟開機）
+        run: sudo -E env "PATH=$PATH" bash tests/boot_tests.sh
 
   iso:
     name: 打包開機 ISO

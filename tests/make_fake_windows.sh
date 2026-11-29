@@ -42,6 +42,7 @@ head -c "$((DATA - 10))M" /dev/urandom > "$SRC/Users/test/Documents/big.bin"
 for i in $(seq 1 200); do echo "檔案 $i 內容" > "$SRC/Users/test/Documents/小檔案-$i.txt"; done
 head -c 5M /dev/urandom > "$SRC/Program Files/App/app.exe"
 ln -s ../Windows "$SRC/Users/link-to-windows"
+echo "這是來源碟的 Windows（測試標記）" > "$SRC/Windows/bootmarker.txt"
 head -c 3M /dev/urandom > "$SRC/pagefile.sys"
 
 mkntfs -Q -F -L Windows "$WIN" >/dev/null
