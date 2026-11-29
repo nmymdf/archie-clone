@@ -22,22 +22,24 @@ def say(msg):
 
 
 qemu = subprocess.Popen(["bash", os.path.join(HERE, "qemu_boot.sh"), ISO, SRC, TGT, Q])
-mon = None
-for _ in range(100):
+mon = socket.socket(socket.AF_UNIX)
+for _ in range(300):
     try:
-        mon = socket.socket(socket.AF_UNIX)
         mon.connect(os.path.join(Q, "mon"))
         break
     except OSError:
+        if qemu.poll() is not None:
+            raise SystemExit("QEMU 啟動失敗")
         time.sleep(0.2)
+else:
+    raise SystemExit("連不上 QEMU 監控介面")
 mon.settimeout(10)
 
 
-def hmp(cmd):
-    mon.sendall((cmd + "\n").encode())
+def _read_prompt():
     buf = b""
-    end = time.monotonic() + 10
-    while b"(qemu)" not in buf.split(cmd.encode(), 1)[-1] and time.monotonic() < end:
+    end = time.monotonic() + 15
+    while not buf.rstrip().endswith(b"(qemu)") and time.monotonic() < end:
         try:
             buf += mon.recv(4096)
         except socket.timeout:
@@ -45,7 +47,12 @@ def hmp(cmd):
     return buf.decode(errors="replace")
 
 
-hmp("")
+def hmp(cmd):
+    mon.sendall((cmd + "\n").encode())
+    return _read_prompt()
+
+
+_read_prompt()   # 開頭的歡迎訊息
 shot_n = [0]
 
 
