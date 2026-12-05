@@ -122,13 +122,18 @@ class Engine:
             steps.append("整碟磁區複製")
         else:
             steps.append("重建分割表")
-            steps += [f"複製 {p.role}" for p in self.plan.parts]
+            steps += [self._part_step(p) for p in self.plan.parts]
         steps.append("驗證")
         win = next((p for p in self.plan.parts if p.is_windows), None)
         if self.plan.method == 2 and win and win.grows:
             steps.append("擴大 C:")
         steps.append("完成檢查")
         return steps
+
+    def _part_step(self, p) -> str:
+        """步驟名稱；同名分割區（例如兩個 NTFS）加上編號以免進度顯示錯位。"""
+        same = [q for q in self.plan.parts if q.role == p.role]
+        return f"複製 {p.role}" if len(same) == 1 else f"複製 {p.role}（第 {p.number} 分割區）"
 
     def _begin(self, name: str, total: int = 0, msg: str = "") -> None:
         self._step = self.steps.index(name)
@@ -250,7 +255,7 @@ class Engine:
     def _copy_part(self, p) -> None:
         dst = target_part_path(self.target, p.number)
         size = p.src_size * self.plan.sector
-        self._begin(f"複製 {p.role}", size)
+        self._begin(self._part_step(p), size)
         if p.action == "raw":
             self._hashes[dst] = self._raw_copy(p.src_path, dst, size)
         elif p.action == "ntfsclone":

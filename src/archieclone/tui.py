@@ -499,6 +499,8 @@ class DoneScreen(Screen):
                 steps.append("把外接盒裡的新碟拆出，裝進電腦內部")
             steps.append("舊碟拆掉或先拔線（不要兩顆同時接著開機）")
             steps.append("BIOS 的 SATA 模式保持不變，用新碟開機測試")
+            steps.append("舊碟先收好當備份；確認新碟正常前，不要把舊碟接回同一台電腦\n"
+                         "     （Windows 會把其中一顆設成離線，若改成線上會修改它的識別碼，舊碟可能就開不了機）")
             t.append("接下來：\n")
             for i, s in enumerate(steps, 1):
                 t.append(f"  {i}. {s}\n")

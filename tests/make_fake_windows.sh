@@ -9,7 +9,21 @@ trap 'losetup -d "$LOOP" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 rm -f "$OUT"; truncate -s "${SIZE}M" "$OUT"
 LOOP=$(losetup -fP --show "$OUT")
 
-if [ "$LABEL" = gpt ]; then
+DATA_PART=""
+if [ "$LABEL" = gptd ]; then
+  # C: 後面還有 D: 資料分割區，再來才是復原分割區
+  sfdisk -q "$LOOP" <<EOF
+label: gpt
+label-id: 22222222-2222-3333-4444-555555555555
+unit: sectors
+start=2048, size=204800, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=BBBBBBBB-0000-0000-0000-000000000001, name="EFI system partition"
+size=32768, type=E3C9E316-0B5C-4DB8-817D-F92DF00215AE, uuid=BBBBBBBB-0000-0000-0000-000000000002, name="Microsoft reserved partition"
+size=$(( (SIZE - 1 - 100 - 16 - 100 - 200) * 2048 )), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, uuid=BBBBBBBB-0000-0000-0000-000000000003, name="Basic data partition"
+size=$((200 * 2048)), type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, uuid=BBBBBBBB-0000-0000-0000-000000000004, name="Data"
+size=+, type=DE94BBA4-06D1-4D40-A16A-BFD50179D6AC, uuid=BBBBBBBB-0000-0000-0000-000000000005, name="Basic data partition", attrs="RequiredPartition GUID:63"
+EOF
+  EFI=${LOOP}p1; WIN=${LOOP}p3; DATA_PART=${LOOP}p4; REC=${LOOP}p5
+elif [ "$LABEL" = gpt ]; then
   sfdisk -q "$LOOP" <<EOF
 label: gpt
 label-id: 11111111-2222-3333-4444-555555555555
@@ -50,6 +64,12 @@ wimlib-imagex capture "$SRC" "$WORK/c.wim" --compress=none >/dev/null
 wimlib-imagex apply "$WORK/c.wim" 1 "$WIN" >/dev/null
 
 mkntfs -Q -F -L Recovery "$REC" >/dev/null
+if [ -n "$DATA_PART" ]; then
+  mkdir -p "$WORK/d/相片"; head -c 30M /dev/urandom > "$WORK/d/相片/假期.bin"; echo "D 槽資料" > "$WORK/d/說明.txt"
+  mkntfs -Q -F -L Data "$DATA_PART" >/dev/null
+  wimlib-imagex capture "$WORK/d" "$WORK/d.wim" --compress=none >/dev/null
+  wimlib-imagex apply "$WORK/d.wim" 1 "$DATA_PART" >/dev/null
+fi
 if [ -n "$EFI" ]; then
   mkfs.vfat -F 32 -n SYSTEM "$EFI" >/dev/null
   # 寫入一些可辨識的資料到 EFI（不掛載，直接寫在檔案系統後段的空間不影響 FAT）

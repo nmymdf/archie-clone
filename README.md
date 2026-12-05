@@ -1,6 +1,6 @@
 # 硬碟完全拷貝
 
-<img src="docs/author.svg" alt="作者：ArchieKUO v1.0.0">
+<img src="docs/author.svg" alt="作者：ArchieKUO v1.0.1">
 
 從 USB 開機，把 Windows 開機碟（C:）完整複製到另一顆硬碟。複製完把新碟換上去，就能直接開機。
 
@@ -45,6 +45,7 @@ USB 至少 2 GB，製作時會清除 USB 上的資料。
 2. 若目標碟裝在 USB 外接盒裡，請拆出裝進電腦內部。
 3. **舊碟拆掉或先拔線**：兩顆 GUID 相同的碟同時接著，Windows 會把其中一顆設成離線。
 4. BIOS 的 SATA 模式（AHCI / RAID）保持不變，用新碟開機。
+5. **舊碟先收好當備份**。確認新碟用起來都正常之前，不要把舊碟接回同一台電腦：Windows 會把其中一顆設成「離線」，若在磁碟管理把它改成「線上」，Windows 會修改那顆碟的識別碼，舊碟可能就無法再開機。
 
 ---
 
@@ -121,4 +122,4 @@ sudo archie-clone clone /dev/nvme0n1 /dev/sda --method 2 --confirm 91C2
 
 推送 `v*` 標籤後，GitHub Actions 會自動測試、打包 ISO 並發佈到 Releases。
 
-<img src="docs/author.svg" alt="作者：ArchieKUO v1.0.0">
+<img src="docs/author.svg" alt="作者：ArchieKUO v1.0.1">

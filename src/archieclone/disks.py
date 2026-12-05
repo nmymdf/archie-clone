@@ -41,10 +41,12 @@ class Partition:
     parttype: str | None
     partuuid: str | None
     mountpoints: list[str]
+    holders: list[str] = field(default_factory=list)
 
     @property
     def mounted(self) -> bool:
-        return bool(self.mountpoints)
+        """使用中：已掛載、swap 啟用中，或被其他裝置佔用。"""
+        return bool(self.mountpoints) or bool(self.holders)
 
     def role(self) -> str:
         t = (self.parttype or "").lower()
@@ -79,6 +81,7 @@ class Disk:
     fstype: str | None = None
     is_boot_medium: bool = False
     usb_speed: int | None = None   # Mbps
+    holders: list[str] = field(default_factory=list)
 
     # ── 顯示 ──
     @property
@@ -110,7 +113,7 @@ class Disk:
 
     @property
     def mounted(self) -> bool:
-        return any(p.mounted for p in self.partitions)
+        return bool(self.holders) or any(p.mounted for p in self.partitions)
 
     def title(self) -> str:
         sn = f"S/N …{self.serial_tail}" if self.serial_tail else "S/N 無"
@@ -163,17 +166,53 @@ def _usb_speed(name: str) -> int | None:
     return None
 
 
-def _boot_medium_disks() -> set[str]:
-    """開機 USB（Debian Live 掛在 /run/live/medium）和根目錄所在的碟。"""
-    disks = set()
-    for target in ("/run/live/medium", "/"):
+def _trace_disks(dev: str, seen: set[str], depth: int = 0) -> set[str]:
+    """往上追溯一個裝置所依賴的實體碟：分割區 → device-mapper → loop 的備份檔所在的碟。"""
+    out: set[str] = set()
+    if depth > 6 or dev in seen:
+        return out
+    seen.add(dev)
+    q = run(["lsblk", "-s", "-n", "-r", "-o", "NAME,TYPE", dev], check=False)
+    for line in q.stdout.splitlines():
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        name, typ = parts
+        if typ == "disk":
+            out.add(name)
+        elif typ == "loop":
+            out.add(name)  # loop 本身也排除（測試環境中 loop 扮演實體碟）
+            # ISO 以檔案形式放在 USB 上（Ventoy、live-boot findiso）
+            try:
+                backing = Path(f"/sys/block/{name}/loop/backing_file").read_text().strip()
+            except OSError:
+                continue
+            m = run(["findmnt", "-n", "-o", "SOURCE", "-T", backing], check=False)
+            for src in m.stdout.split():
+                src = src.split("[")[0]
+                if src.startswith("/dev/"):
+                    out |= _trace_disks(src, seen, depth + 1)
+    return out
+
+
+def _boot_medium_disks(targets=("/run/live/medium", "/run/live/rootfs", "/run/live/findiso", "/")) -> set[str]:
+    """開機 USB 和根目錄所在的實體碟（Rufus 寫入、Ventoy、ISO 檔案模式都找得到）。"""
+    disks: set[str] = set()
+    for target in targets:
         p = run(["findmnt", "-n", "-o", "SOURCE", target], check=False)
-        src = p.stdout.strip()
-        if src.startswith("/dev/"):
-            q = run(["lsblk", "-n", "-o", "PKNAME", src], check=False)
-            pk = q.stdout.strip().splitlines()
-            disks.add(pk[0] if pk and pk[0] else os.path.basename(src))
+        for src in p.stdout.split():
+            src = src.split("[")[0]
+            if src.startswith("/dev/"):
+                disks |= _trace_disks(src, set())
     return disks
+
+
+def _holders(name: str) -> list[str]:
+    """被其他裝置（device-mapper、RAID、loop 等）佔用時，sysfs 的 holders 不是空的。"""
+    try:
+        return os.listdir(f"/sys/class/block/{name}/holders")
+    except OSError:
+        return []
 
 
 def _blkid(path: str) -> dict[str, str]:
@@ -222,6 +261,7 @@ def _parse(dev: dict, boot: set[str]) -> Disk:
         pttype=dev.get("pttype"), ptuuid=dev.get("ptuuid"), majmin=dev.get("maj:min", ""),
         fstype=dev.get("fstype"),
         is_boot_medium=name in boot,
+        holders=_holders(name),
     )
     if d.tran == "usb":
         d.usb_speed = _usb_speed(name)
@@ -239,6 +279,7 @@ def _parse(dev: dict, boot: set[str]) -> Disk:
             parttype=(ch.get("parttype") or "").lower() or None,
             partuuid=(ch.get("partuuid") or "").lower() or None,
             mountpoints=[x for x in (ch.get("mountpoints") or []) if x],
+            holders=_holders(ch["name"]),
         ))
     if (dev.get("mountpoints") or [None])[0]:
         d.partitions.append(Partition(d.path, name, 0, d.size, 0, d.fstype, None, None, None,
@@ -315,7 +356,7 @@ def blocking_problems_as_target(t: Disk, source: Disk) -> list[str]:
     if t.is_boot_medium:
         probs.append("這是開機碟")
     if t.mounted:
-        probs.append("有分割區正在使用中")
+        probs.append("有分割區正在使用中（已掛載、swap，或被其他裝置佔用）")
     if t.log_sec != source.log_sec:
         probs.append(f"磁區大小不同（來源 {source.log_sec} B，目標 {t.log_sec} B）。"
                      "若是外接盒造成的，請換外接盒或直接裝進電腦內部複製")

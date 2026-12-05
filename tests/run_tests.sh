@@ -16,7 +16,7 @@ fixparts(){
   command -v udevadm >/dev/null && udevadm settle; sleep 0.2
 }
 clone(){ fixparts "$1" "$2"; python3 -m archieclone clone "$@" > "$W/out.txt" 2>&1; local rc=$?; if [ $rc -ne 0 ]; then tail -6 "$W/out.txt"; else tail -1 "$W/out.txt"; fi; return $rc; }
-cleanup(){ umount "$W/a" "$W/b" 2>/dev/null; for l in $(losetup -nO NAME,BACK-FILE | awk -v w="$W" 'index($2,w)==1{print $1}'); do blockdev --setrw "$l" 2>/dev/null; losetup -d "$l" 2>/dev/null; done; }
+cleanup(){ umount "$W/a" "$W/b" "$W/vmnt" "$W/vusb" 2>/dev/null; dmsetup remove archie-ventoy-test 2>/dev/null; for l in $(losetup -nO NAME,BACK-FILE | awk -v w="$W" 'index($2,w)==1{print $1}'); do blockdev --setrw "$l" 2>/dev/null; losetup -d "$l" 2>/dev/null; done; }
 trap cleanup EXIT
 same_files(){ # $1 來源分割區 $2 目標分割區
   ntfs-3g -o ro "$1" "$W/a" && ntfs-3g -o ro "$2" "$W/b" || return 1
@@ -107,6 +107,53 @@ blockdev --setrw "$H" "${H}p3"
 ntfs-3g "${H}p3" "$W/a" && printf 'HIBR' > "$W/a/hiberfil.sys" && head -c 8192 /dev/zero >> "$W/a/hiberfil.sys"; umount "$W/a"
 truncate -s 1200M "$W/t8.img"; T=$(att "$W/t8.img")
 clone "$H" "$T" --method 2 --confirm ERASE; grep -q "快速啟動" "$W/out.txt" && ok "拒絕休眠中的來源，並提示關閉快速啟動" || bad "沒有偵測到休眠"
+
+echo "▶ 測試 9：開機 USB 偵測（ISO 以檔案放在 USB 上、經 loop 掛載）"
+truncate -s 300M "$W/vt.img"; V=$(att "$W/vt.img")
+printf 'label: gpt\nsize=200M\n' | sfdisk -q "$V"; [ -e "${V}p1" ] || partx -a "$V"; sleep 0.3
+mkfs.ext4 -q "${V}p1"; mkdir -p "$W/vusb" "$W/vmnt"
+mount "${V}p1" "$W/vusb" && truncate -s 50M "$W/vusb/live.iso" && mkfs.ext4 -q -F "$W/vusb/live.iso"
+IL=$(losetup -f --show -r "$W/vusb/live.iso"); mount -o ro "$IL" "$W/vmnt"
+python3 - "$V" "$W/vmnt" <<'PY' && ok "從 ISO 掛載點追溯到實體 USB 碟" || bad "找不到實體 USB 碟"
+import os, sys
+from archieclone.disks import _boot_medium_disks
+found = _boot_medium_disks((sys.argv[2],))
+print("  偵測到開機碟：", found)
+sys.exit(0 if os.path.basename(sys.argv[1]) in found else 1)
+PY
+umount "$W/vmnt"; losetup -d "$IL"; umount "$W/vusb"
+
+if dmsetup version >/dev/null 2>&1; then
+  echo "▶ 測試 10：模擬 Ventoy（USB 分割區經 device-mapper 映射後掛載）"
+  dmsetup create archie-ventoy-test --table "0 $(blockdev --getsz "${V}p1") linear ${V}p1 0"; command -v udevadm >/dev/null && udevadm settle
+  mount -o ro /dev/mapper/archie-ventoy-test "$W/vmnt"
+  python3 - "$V" "$W/vmnt" <<'PY' && ok "穿過 device-mapper 追溯到實體 USB 碟" || bad "找不到實體 USB 碟"
+import os, sys
+from archieclone.disks import _boot_medium_disks
+found = _boot_medium_disks((sys.argv[2],))
+print("  偵測到開機碟：", found)
+sys.exit(0 if os.path.basename(sys.argv[1]) in found else 1)
+PY
+  umount "$W/vmnt"
+  fixparts "$S"; python3 -m archieclone plan "$S" "$V" > "$W/out.txt" 2>&1
+  grep -q "使用中" "$W/out.txt" && ok "被 device-mapper 佔用（未掛載）的碟不能當目標" || { bad "佔用中的碟竟可當目標"; cat "$W/out.txt"; }
+  dmsetup remove archie-ventoy-test
+else
+  echo "▶ 測試 10：略過（此環境核心沒有 device-mapper；GitHub 上會執行）"
+fi
+check_src
+
+echo "▶ 測試 11：C: 後面還有 D: 資料分割區（D: 與復原分割區都要搬到碟尾）"
+bash tests/make_fake_windows.sh "$W/gd.img" gptd 1024 100 >/dev/null 2>&1
+sha256sum "$W/gd.img" > "$W/gd.sha"
+G=$(att "$W/gd.img"); truncate -s 1500M "$W/t11.img"; T=$(att "$W/t11.img")
+clone "$G" "$T" --method 2 --confirm ERASE && ok "複製與驗證成功" || bad "複製失敗"
+[ "$(guids "$G")" = "$(guids "$T")" ] && ok "GUID 相同" || bad "GUID 不同"
+same_files "${G}p3" "${T}p3" && ok "C: 檔案相同" || bad "C: 檔案不同"
+same_files "${G}p4" "${T}p4" && ok "D: 檔案相同（已搬到後段）" || bad "D: 檔案不同"
+[ "$(blockdev --getsize64 "${T}p3")" -gt "$(blockdev --getsize64 "${G}p3")" ] && ok "C: 已擴大" || bad "C: 沒有擴大"
+[ "$(blockdev --getsize64 "${T}p4")" = "$(blockdev --getsize64 "${G}p4")" ] && ok "D: 大小不變" || bad "D: 大小改變"
+sha256sum -c --quiet "$W/gd.sha" && ok "來源完全沒有改變" || bad "來源被改動了！"
 
 echo
 echo "結果：通過 $PASS，失敗 $FAIL"

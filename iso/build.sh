@@ -23,7 +23,7 @@ lb config \
   --iso-application "ArchieClone" \
   --iso-publisher "ArchieKUO" \
   --iso-volume "ARCHIE_CLONE_${VER//./_}" \
-  --bootappend-live "boot=live components quiet splash locales=C.UTF-8 keyboard-layouts=us"
+  --bootappend-live "boot=live components quiet splash noswap locales=C.UTF-8 keyboard-layouts=us"
 
 # 套件清單
 cp "$ROOT/iso/packages.list.chroot" config/package-lists/archie.list.chroot
